@@ -1,0 +1,25 @@
+spring:
+  profiles:
+    active: dev
+  application:
+    name: space-api
+  jackson:
+    default-property-inclusion: non_null
+    serialization:
+      write-dates-as-timestamps: false
+
+---
+spring:
+  config:
+    activate:
+      on-profile: dev
+server:
+  port: 8000
+
+---
+spring:
+  config:
+    activate:
+      on-profile: prod
+server:
+  port: 80
