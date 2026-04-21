@@ -2,30 +2,54 @@ package com.example.space_api.client;
 
 import okhttp3.*;
 import java.io.IOException;
+import java.time.Duration;
 
 public class SpaceApiClient {
 
     private static final String BASE_URL = "http://localhost:8000";
-    private static final OkHttpClient client = new OkHttpClient();
+    private static final OkHttpClient client = new OkHttpClient.Builder()
+            .connectTimeout(Duration.ofSeconds(5))
+            .readTimeout(Duration.ofSeconds(30))
+            .writeTimeout(Duration.ofSeconds(10))
+            .build();
     private static final MediaType JSON = MediaType.get("application/json; charset=utf-8");
 
-    /**
-     * ТОЧКА ВХОДА. Запускает тестирование всех 3 эндпоинтов по новой спецификации.
-     */
     public static void main(String[] args) {
-        System.out.println("🛰️  Запуск тестового клиента (новая спецификация)...");
+        System.out.println("🛰️  Запуск тестового клиента...");
         System.out.println("📡 Целевой сервер: " + BASE_URL);
         System.out.println("--------------------------------------------------");
 
+        testRobinsonCruiseTrivial();
         testRobinsonCruise();
+        testRobinsonCruiseNoPath();
+        testRobinsonCruiseInvalid();
         testStarVisibility();
+        testStarVisibilityNoWindow();
         testConstellationFinder();
+        testConstellationFinderEmpty();
 
         System.out.println("--------------------------------------------------");
         System.out.println("✅ Тестирование завершено.");
     }
 
-    // ==================== 1️⃣ КРУИЗ РОБИНСОНА ====================
+    private static void testRobinsonCruiseTrivial() {
+        String json = """
+            {
+              "mass_shuttle": 10.0,
+              "mass_fuel_unit": 1.0,
+              "power_per_unit": 1000.0,
+              "oxygen_time": 100000,
+              "total_fuel": 100,
+              "fuel_consumption": 1.0,
+              "bodies": [],
+              "edges": [
+                {"from": "start_point", "to": "rescue_point", "distance": 1000}
+              ]
+            }
+            """;
+        sendRequest("/api/v1/robinson_cruise", "Робинзон (тривиальный)", json, 200);
+    }
+
     private static void testRobinsonCruise() {
         String json = """
             {
@@ -39,22 +63,11 @@ public class SpaceApiClient {
                 {
                   "id": "planet1",
                   "gravity_assists": [
-                    {
-                      "velocity_gain": 10000.0,
-                      "fuel_consumption": 40,
-                      "time_to_execute": 1095
-                    },
-                    {
-                      "velocity_gain": 24000.0,
-                      "fuel_consumption": 84,
-                      "time_to_execute": 2026
-                    }
+                    {"velocity_gain": 10000.0, "fuel_consumption": 40, "time_to_execute": 1095},
+                    {"velocity_gain": 24000.0, "fuel_consumption": 84, "time_to_execute": 2026}
                   ]
                 },
-                {
-                  "id": "gas_giant",
-                  "gravity_assists": []
-                }
+                {"id": "gas_giant", "gravity_assists": []}
               ],
               "edges": [
                 {"from": "start_point", "to": "planet1", "distance": 2e8},
@@ -63,10 +76,39 @@ public class SpaceApiClient {
               ]
             }
             """;
-        sendRequest("/api/v1/robinson_cruise", "1. Круиз Робинсона", json);
+        sendRequest("/api/v1/robinson_cruise", "1. Круиз Робинсона", json, 200);
     }
 
-    // ==================== 2️⃣ ГОРИ, ГОРИ, МОЯ ЗВЕЗДА ====================
+    private static void testRobinsonCruiseNoPath() {
+        String json = """
+            {
+              "mass_shuttle": 100.0,
+              "mass_fuel_unit": 1.0,
+              "power_per_unit": 10.0,
+              "oxygen_time": 100,
+              "total_fuel": 50,
+              "fuel_consumption": 1.0,
+              "bodies": [],
+              "edges": [
+                {"from": "start_point", "to": "rescue_point", "distance": 1e12}
+              ]
+            }
+            """;
+        sendRequest("/api/v1/robinson_cruise", "Робинзон (недостижимо)", json, 200);
+    }
+
+    private static void testRobinsonCruiseInvalid() {
+        String json = """
+            {
+              "mass_shuttle": -100,
+              "total_fuel": 7000,
+              "bodies": [],
+              "edges": []
+            }
+            """;
+        sendRequest("/api/v1/robinson_cruise", "Робинзон (валидация)", json, 400);
+    }
+
     private static void testStarVisibility() {
         String json = """
             {
@@ -105,10 +147,34 @@ public class SpaceApiClient {
               }
             }
             """;
-        sendRequest("/api/v1/star_visibility", "2. Гори, гори, моя звезда", json);
+        sendRequest("/api/v1/star_visibility", "2. Гори, гори, моя звезда", json, 200);
     }
 
-    // ==================== 3️⃣ ЗВЕЗДОЧЁТНОСТЬ ====================
+    private static void testStarVisibilityNoWindow() {
+        String json = """
+            {
+              "target_star_vector": {"x": 1.0, "y": 0.0},
+              "celestial_bodies": [
+                {
+                  "type": "planet",
+                  "id": "blocker",
+                  "parent_id": "Atlas",
+                  "orbit_radius": 1e7,
+                  "angular_velocity": 1.0,
+                  "initial_angle": 0.0,
+                  "radius": 1e9,
+                  "rotation_clockwise": false
+                }
+              ],
+              "observation_params": {
+                "start_time": "2026-03-21T00:00:00Z",
+                "required_transmission_time": 1000
+              }
+            }
+            """;
+        sendRequest("/api/v1/star_visibility", "Звезда (окно не найдено)", json, 200);
+    }
+
     private static void testConstellationFinder() {
         String json = """
             {
@@ -133,11 +199,29 @@ public class SpaceApiClient {
               }
             }
             """;
-        sendRequest("/api/v1/constellation_finder", "3. Звездочётность", json);
+        sendRequest("/api/v1/constellation_finder", "3. Звездочётность", json, 200);
     }
 
-    /** Универсальный метод отправки POST-запроса */
-    private static void sendRequest(String endpoint, String testName, String jsonBody) {
+    private static void testConstellationFinderEmpty() {
+        String json = """
+            {
+              "stars": [],
+              "cluster_params": {
+                "min_size": 3,
+                "max_size": 10,
+                "max_neighbor_distance": 1e10
+              },
+              "target_constellation": {
+                "edges": [
+                  {"from": 0, "to": 1, "distance": 4e8}
+                ]
+              }
+            }
+            """;
+        sendRequest("/api/v1/constellation_finder", "Созвездия (пустой список)", json, 200);
+    }
+
+    private static void sendRequest(String endpoint, String testName, String jsonBody, int expectedCode) {
         System.out.println("\n🔹 " + testName);
         System.out.println("📤 POST " + BASE_URL + endpoint);
 
@@ -150,27 +234,28 @@ public class SpaceApiClient {
                 .build();
 
         try (Response response = client.newCall(request).execute()) {
-            if (response.isSuccessful() && response.body() != null) {
-                String result = response.body().string();
-                System.out.println("✅ HTTP " + response.code());
-                System.out.println("📦 Ответ:\n" + formatJson(result));
-            } else {
-                System.err.println("❌ Ошибка: HTTP " + response.code() + " " + response.message());
-                if (response.body() != null) {
-                    String errorBody = response.body().string();
-                    System.err.println("📝 Детали: " + formatJson(errorBody));
+            int code = response.code();
+            String result = response.body() != null ? response.body().string() : "";
+
+            if (code == expectedCode) {
+                System.out.println("✅ HTTP " + code + " (ожидаемый)");
+                if (expectedCode == 200 && !result.contains("status")) {
+                    System.out.println("📦 Ответ:\n" + formatJson(result));
+                } else if (expectedCode == 400) {
+                    System.out.println("📦 Ответ валидации: " + result);
                 }
+            } else {
+                System.err.println("❌ Ошибка: ожидался " + expectedCode + ", получен " + code);
+                System.err.println("📝 Ответ: " + formatJson(result));
             }
         } catch (IOException e) {
             System.err.println("⚠️ Сетевая ошибка: " + e.getMessage());
-            System.err.println("💡 Убедитесь, что Spring Boot запущен на порту 8000");
+            System.err.println("💡 Убедитесь, что сервер запущен на порту 8000");
         }
     }
 
-    /** Простое форматирование JSON для читаемости в консоли */
     private static String formatJson(String raw) {
         if (raw == null || raw.isEmpty()) return "(пустой ответ)";
-        // Базовое форматирование без внешних зависимостей
         return raw.replaceAll("(?<=\\{|\\[|,)\\s*(?=\"|\\{|\\[)", "\n  ")
                 .replaceAll("(?<=,)(?!\\s)", " ")
                 .replaceAll("(?<=\\}|\\])(?!\\n)", "\n");

@@ -1,8 +1,32 @@
-version: '3'
-
 services:
   app:
-    build: .
+    image: gitverse.ru/krp77/stage3-explorers:latest
     ports:
       - "8000:8000"
     restart: unless-stopped
+
+
+
+
+  # === ШПАРГАЛКА ПО ДЕПЛОЮ ===
+
+  # 1. Сборка JAR
+  # mvn clean package -DskipTests
+
+  # 2. Сборка и публикация образа
+  # docker login gitverse.ru
+  # docker build -t gitverse.ru/krp77/stage3-explorers:latest .
+  # docker push gitverse.ru/krp77/stage3-explorers:latest
+
+  # 3. Чистый деплой (удаляет только образы, привязанные к этому проекту; не трогает системные)
+  # docker compose down --rmi local
+
+  # 4. Интерактивный запуск (логи в консоли, Ctrl+C остановит проект)
+  # docker compose up
+
+  # 5. Фоновый запуск (терминал свободен, проект работает в фоне)
+  # docker compose up -d
+
+  # 6. Просмотр логов и статуса
+  # docker compose ps
+  # docker compose logs -f

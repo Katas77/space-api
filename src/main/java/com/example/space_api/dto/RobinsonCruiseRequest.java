@@ -1,7 +1,7 @@
 package com.example.space_api.dto;
 
 import jakarta.validation.Valid;
-import jakarta.validation.constraints.NotEmpty;
+import jakarta.validation.constraints.NotNull;
 import java.util.List;
 
 public record RobinsonCruiseRequest(
@@ -11,6 +11,6 @@ public record RobinsonCruiseRequest(
         int oxygenTime,
         int totalFuel,
         double fuelConsumption,
-        @NotEmpty @Valid List<Body> bodies,
-        @NotEmpty @Valid List<Edge> edges
+        @NotNull @Valid List<Body> bodies,
+        @NotNull @Valid List<Edge> edges
 ) {}

@@ -14,7 +14,6 @@ public class MathUtils {
         return Math.sqrt(dx*dx + dy*dy);
     }
 
-    // Расстояние от точки до луча, исходящего из (0,0) в направлении (dirX, dirY)
     public static double distancePointToRay(double px, double py, double dirX, double dirY) {
         double dot = px * dirX + py * dirY;
         double len2 = dirX*dirX + dirY*dirY;
@@ -25,20 +24,16 @@ public class MathUtils {
         return distance2d(px, py, closestX, closestY);
     }
 
-    // Пересекает ли луч (0,0)->(dirX,dirY) сферу с центром (cx,cy) и радиусом r
     public static boolean rayIntersectsSphere(double cx, double cy, double radius, double dirX, double dirY) {
         return distancePointToRay(cx, cy, dirX, dirY) <= radius + EPS;
     }
 
-    // Угловая позиция на орбите в момент t (градусы)
     public static double orbitalAngle(double initialAngle, double angularVelocity, double timeSec, boolean clockwise) {
         double angle = initialAngle + angularVelocity * timeSec * (clockwise ? -1 : 1);
-        // Нормализация в [0, 360)
         angle = angle % 360;
         return angle < 0 ? angle + 360 : angle;
     }
 
-    // Координаты точки на круговой орбите
     public static double[] orbitalPosition(double parentX, double parentY, double orbitRadius, double angleDeg) {
         double rad = Math.toRadians(angleDeg);
         return new double[] {
@@ -47,7 +42,6 @@ public class MathUtils {
         };
     }
 
-    // Округление до 1 знака после запятой
     public static double roundToOneDecimal(double value) {
         return Math.round(value * 10.0) / 10.0;
     }

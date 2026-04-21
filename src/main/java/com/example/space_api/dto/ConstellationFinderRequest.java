@@ -1,11 +1,11 @@
 package com.example.space_api.dto;
 
 import jakarta.validation.Valid;
-import jakarta.validation.constraints.NotEmpty;
+import jakarta.validation.constraints.NotNull;
 import java.util.List;
 
 public record ConstellationFinderRequest(
-        @NotEmpty @Valid List<Star> stars,
-        @Valid ClusterParams clusterParams,
-        @Valid TargetConstellation targetConstellation
+        @NotNull @Valid List<Star> stars,
+        @NotNull @Valid ClusterParams clusterParams,
+        @NotNull @Valid TargetConstellation targetConstellation
 ) {}

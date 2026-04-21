@@ -1,9 +1,6 @@
 package com.example.space_api.service.constellation;
 
-import com.example.space_api.dto.ConstellationEdge;
-import com.example.space_api.dto.ConstellationFinderRequest;
-import com.example.space_api.dto.ConstellationFinderResponse;
-import com.example.space_api.dto.Star;
+import com.example.space_api.dto.*;
 import com.example.space_api.model.ConstellationModels;
 import com.example.space_api.util.MathUtils;
 
@@ -15,7 +12,6 @@ public class ConstellationFinderSolver {
 
     public ConstellationFinderResponse solve(ConstellationFinderRequest req) {
         validateRequest(req);
-
         var params = req.clusterParams();
         var stars = req.stars();
         int n = stars.size();
@@ -32,8 +28,11 @@ public class ConstellationFinderSolver {
         }
 
         var targetEdges = req.targetConstellation().edges();
-        var matches = findMatchingConstellations(candidates, targetEdges, stars);
+        if (!isValidTree(targetEdges)) {
+            throw new IllegalArgumentException("Invalid target constellation");
+        }
 
+        var matches = findMatchingConstellations(candidates, targetEdges, stars);
         return matches.size() == 1
                 ? new ConstellationFinderResponse(true, matches.get(0))
                 : new ConstellationFinderResponse(false, null);
@@ -45,16 +44,50 @@ public class ConstellationFinderSolver {
             throw new IllegalArgumentException("Invalid target constellation");
         var p = req.clusterParams();
         if (p.minSize() < 1 || p.maxSize() < p.minSize()) throw new IllegalArgumentException("Invalid size range");
+        if (req.stars() == null) throw new IllegalArgumentException("Missing stars");
+        Set<String> names = new HashSet<>();
+        for (var s : req.stars()) {
+            if (s.name() == null || !names.add(s.name())) throw new IllegalArgumentException("Duplicate star name");
+        }
+    }
+
+    private boolean isValidTree(List<ConstellationEdge> edges) {
+        if (edges == null || edges.isEmpty()) return false;
+        Set<Integer> vertices = new HashSet<>();
+        for (var e : edges) {
+            vertices.add(e.from());
+            vertices.add(e.to());
+        }
+        int n = vertices.size();
+        if (edges.size() != n - 1) return false;
+
+        Map<Integer, List<Integer>> adj = new HashMap<>();
+        for (var v : vertices) adj.put(v, new ArrayList<>());
+        for (var e : edges) {
+            adj.get(e.from()).add(e.to());
+            adj.get(e.to()).add(e.from());
+        }
+
+        Set<Integer> visited = new HashSet<>();
+        validateTreeDfs(vertices.iterator().next(), adj, visited);
+        return visited.size() == n;
+    }
+
+    private void validateTreeDfs(Integer node, Map<Integer, List<Integer>> adj, Set<Integer> visited) {
+        if (node == null || visited.contains(node)) return;
+        visited.add(node);
+        for (Integer neighbor : adj.getOrDefault(node, List.of())) {
+            validateTreeDfs(neighbor, adj, visited);
+        }
     }
 
     private List<List<Integer>> buildConnectivityGraph(List<Star> stars, double maxDist) {
         int n = stars.size();
-        List<List<Integer>> adj = new ArrayList<>();
+        List<List<Integer>> adj = new ArrayList<>(n);
         for (int i = 0; i < n; i++) adj.add(new ArrayList<>());
         for (int i = 0; i < n; i++) {
             for (int j = i + 1; j < n; j++) {
-                double d = MathUtils.distance3d(
-                        stars.get(i).x(), stars.get(i).y(), stars.get(i).z(),
+                double d = MathUtils.distance3d(stars.get(i).x(), stars.get(i).y(), stars.get(i).z(),
                         stars.get(j).x(), stars.get(j).y(), stars.get(j).z());
                 if (d <= maxDist + EPS) {
                     adj.get(i).add(j);
@@ -71,17 +104,19 @@ public class ConstellationFinderSolver {
         for (int i = 0; i < n; i++) {
             if (!visited[i]) {
                 var comp = new ArrayList<Integer>();
-                dfs(i, adj, visited, comp);
+                componentDfs(i, adj, visited, comp);
                 components.add(comp);
             }
         }
         return components;
     }
 
-    private void dfs(int v, List<List<Integer>> adj, boolean[] visited, List<Integer> comp) {
+    private void componentDfs(int v, List<List<Integer>> adj, boolean[] visited, List<Integer> comp) {
         visited[v] = true;
         comp.add(v);
-        for (int to : adj.get(v)) if (!visited[to]) dfs(to, adj, visited, comp);
+        for (int to : adj.get(v)) {
+            if (!visited[to]) componentDfs(to, adj, visited, comp);
+        }
     }
 
     private List<ConstellationModels.GraphEdge> buildMST(List<Integer> vertices, List<Star> stars) {
@@ -89,8 +124,7 @@ public class ConstellationFinderSolver {
         for (int i = 0; i < vertices.size(); i++) {
             for (int j = i + 1; j < vertices.size(); j++) {
                 int vi = vertices.get(i), vj = vertices.get(j);
-                double d = MathUtils.distance3d(
-                        stars.get(vi).x(), stars.get(vi).y(), stars.get(vi).z(),
+                double d = MathUtils.distance3d(stars.get(vi).x(), stars.get(vi).y(), stars.get(vi).z(),
                         stars.get(vj).x(), stars.get(vj).y(), stars.get(vj).z());
                 edges.add(new ConstellationModels.GraphEdge(vi, vj, d));
             }
@@ -122,10 +156,16 @@ public class ConstellationFinderSolver {
                                                           List<Star> stars) {
         List<List<String>> matches = new ArrayList<>();
         int targetSize = getMaxVertexIndex(targetEdges) + 1;
+        String targetCanonical = getCanonicalForm(targetEdges, targetSize);
+        var targetEdgeRanks = getEdgeRanksMap(targetEdges);
 
         for (var cand : candidates) {
             if (cand.starIndices().size() != targetSize || cand.mst().size() != targetEdges.size()) continue;
-            var mapping = checkIsomorphismWithOrder(cand, targetEdges, stars);
+            String candCanonical = getCanonicalFormForComponent(cand, stars);
+            if (!candCanonical.equals(targetCanonical)) continue;
+            var candEdgeRanks = getEdgeRanksMapForComponent(cand, stars);
+            if (!edgeRanksMatch(candEdgeRanks, targetEdgeRanks)) continue;
+            var mapping = findVertexMapping(cand, targetEdges, stars);
             if (mapping != null) {
                 List<String> matchedNames = new ArrayList<>();
                 for (int i = 0; i < targetSize; i++) {
@@ -142,72 +182,159 @@ public class ConstellationFinderSolver {
         return matches;
     }
 
-    private Map<Integer, Integer> checkIsomorphismWithOrder(ConstellationModels.Component cand,
-                                                            List<ConstellationEdge> targetEdges,
-                                                            List<Star> stars) {
-        var candRanks = getEdgeRanks(cand.mst());
-        var targetRanks = getTargetEdgeRanks(targetEdges);
-        if (!candRanks.equals(targetRanks)) return null;
-        return bruteForceIsomorphism(cand.starIndices(), cand.mst(), targetEdges);
+    private String getCanonicalForm(List<ConstellationEdge> edges, int n) {
+        Map<Integer, List<Integer>> adj = new HashMap<>();
+        for (int i = 0; i < n; i++) adj.put(i, new ArrayList<>());
+        for (var e : edges) {
+            adj.get(e.from()).add(e.to());
+            adj.get(e.to()).add(e.from());
+        }
+        List<Integer> centers = findTreeCenters(adj, n);
+        List<String> codes = new ArrayList<>();
+        for (int center : centers) codes.add(encodeTree(center, -1, adj));
+        Collections.sort(codes);
+        return codes.get(0);
     }
 
-    private List<Integer> getEdgeRanks(List<ConstellationModels.GraphEdge> edges) {
-        var sorted = edges.stream().map(ConstellationModels.GraphEdge::weight).sorted().toList();
-        return edges.stream().map(e -> sorted.indexOf(e.weight())).sorted().toList();
+    private String getCanonicalFormForComponent(ConstellationModels.Component comp, List<Star> stars) {
+        List<ConstellationEdge> edges = new ArrayList<>();
+        Map<Integer, Integer> indexMap = new HashMap<>();
+        List<Integer> vertices = comp.starIndices();
+        for (int i = 0; i < vertices.size(); i++) indexMap.put(vertices.get(i), i);
+        for (var e : comp.mst()) {
+            int u = indexMap.get(e.u()), v = indexMap.get(e.v());
+            edges.add(new ConstellationEdge(u, v, 0));
+        }
+        return getCanonicalForm(edges, vertices.size());
     }
 
-    private List<Integer> getTargetEdgeRanks(List<ConstellationEdge> edges) {
-        var sorted = edges.stream().map(ConstellationEdge::distance).sorted().toList();
-        return edges.stream().map(e -> sorted.indexOf(e.distance())).sorted().toList();
+    private String encodeTree(int node, int parent, Map<Integer, List<Integer>> adj) {
+        List<String> childCodes = new ArrayList<>();
+        for (int child : adj.get(node)) {
+            if (child != parent) childCodes.add(encodeTree(child, node, adj));
+        }
+        Collections.sort(childCodes);
+        return "(" + String.join("", childCodes) + ")";
     }
 
-    private Map<Integer, Integer> bruteForceIsomorphism(List<Integer> comp,
-                                                        List<ConstellationModels.GraphEdge> mst,
-                                                        List<ConstellationEdge> targetEdges) {
-        int n = comp.size();
-        if (n > 8) return null;
-
-        int[] perm = new int[n];
-        for (int i = 0; i < n; i++) perm[i] = i;
-
-        do {
-            Map<Integer, Integer> mapping = new HashMap<>();
-            for (int i = 0; i < n; i++) mapping.put(i, comp.get(perm[i]));
-            if (structureMatches(mapping, mst, targetEdges)) return mapping;
-        } while (nextPermutation(perm));
-
-        return null;
-    }
-
-    private boolean structureMatches(Map<Integer, Integer> mapping,
-                                     List<ConstellationModels.GraphEdge> mst,
-                                     List<ConstellationEdge> targetEdges) {
-        for (var te : targetEdges) {
-            Integer u = mapping.get(te.from()), v = mapping.get(te.to());
-            if (u == null || v == null) return false;
-            boolean found = false;
-            for (var me : mst) {
-                if ((me.u() == u && me.v() == v) || (me.u() == v && me.v() == u)) {
-                    found = true;
-                    break;
+    private List<Integer> findTreeCenters(Map<Integer, List<Integer>> adj, int n) {
+        if (n == 1) return List.of(0);
+        int[] degree = new int[n];
+        Queue<Integer> leaves = new LinkedList<>();
+        for (int i = 0; i < n; i++) {
+            degree[i] = adj.get(i).size();
+            if (degree[i] <= 1) leaves.offer(i);
+        }
+        int remaining = n;
+        while (remaining > 2) {
+            int leafCount = leaves.size();
+            remaining -= leafCount;
+            for (int i = 0; i < leafCount; i++) {
+                int leaf = leaves.poll();
+                for (int neighbor : adj.get(leaf)) {
+                    degree[neighbor]--;
+                    if (degree[neighbor] == 1) leaves.offer(neighbor);
                 }
             }
-            if (!found) return false;
         }
-        return true;
+        return new ArrayList<>(leaves);
     }
 
-    private boolean nextPermutation(int[] arr) {
-        int i = arr.length - 2;
-        while (i >= 0 && arr[i] >= arr[i + 1]) i--;
-        if (i < 0) return false;
-        int j = arr.length - 1;
-        while (arr[j] <= arr[i]) j--;
-        int tmp = arr[i]; arr[i] = arr[j]; arr[j] = tmp;
-        for (int l = i + 1, r = arr.length - 1; l < r; l++, r--) {
-            tmp = arr[l]; arr[l] = arr[r]; arr[r] = tmp;
+    private boolean edgeRanksMatch(Map<String, Integer> candRanks, Map<String, Integer> targetRanks) {
+        if (candRanks.size() != targetRanks.size()) return false;
+        var candSorted = new ArrayList<>(candRanks.values());
+        var targetSorted = new ArrayList<>(targetRanks.values());
+        Collections.sort(candSorted);
+        Collections.sort(targetSorted);
+        return candSorted.equals(targetSorted);
+    }
+
+    private Map<String, Integer> getEdgeRanksMap(List<ConstellationEdge> edges) {
+        var sorted = edges.stream()
+                .sorted(Comparator.comparingDouble(ConstellationEdge::distance))
+                .toList();
+        Map<String, Integer> ranks = new HashMap<>();
+        for (int i = 0; i < sorted.size(); i++) {
+            ranks.put(edgeKey(sorted.get(i).from(), sorted.get(i).to()), i);
         }
-        return true;
+        return ranks;
+    }
+
+    private Map<String, Integer> getEdgeRanksMapForComponent(ConstellationModels.Component comp, List<Star> stars) {
+        Map<String, Double> edgeWeights = new HashMap<>();
+        for (var e : comp.mst()) {
+            double d = MathUtils.distance3d(stars.get(e.u()).x(), stars.get(e.u()).y(), stars.get(e.u()).z(),
+                    stars.get(e.v()).x(), stars.get(e.v()).y(), stars.get(e.v()).z());
+            edgeWeights.put(edgeKey(e.u(), e.v()), d);
+        }
+        var sorted = edgeWeights.values().stream().sorted().toList();
+        Map<String, Integer> ranks = new HashMap<>();
+        for (var entry : edgeWeights.entrySet()) {
+            ranks.put(entry.getKey(), sorted.indexOf(entry.getValue()));
+        }
+        return ranks;
+    }
+
+    private String edgeKey(int u, int v) {
+        return u < v ? u + "-" + v : v + "-" + u;
+    }
+
+    private Map<Integer, Integer> findVertexMapping(ConstellationModels.Component cand,
+                                                    List<ConstellationEdge> targetEdges,
+                                                    List<Star> stars) {
+        int n = cand.starIndices().size();
+        if (n > 10) return null;
+        Map<Integer, Set<Integer>> candAdj = buildAdjacency(cand.mst());
+        Map<Integer, Set<Integer>> targetAdj = buildAdjacencyFromEdges(targetEdges, n);
+        return backtrackMapping(0, new HashMap<>(), new boolean[n], candAdj, targetAdj, targetEdges, cand.starIndices());
+    }
+
+    private Map<Integer, Set<Integer>> buildAdjacency(List<ConstellationModels.GraphEdge> edges) {
+        Map<Integer, Set<Integer>> adj = new HashMap<>();
+        for (var e : edges) {
+            adj.computeIfAbsent(e.u(), k -> new HashSet<>()).add(e.v());
+            adj.computeIfAbsent(e.v(), k -> new HashSet<>()).add(e.u());
+        }
+        return adj;
+    }
+
+    private Map<Integer, Set<Integer>> buildAdjacencyFromEdges(List<ConstellationEdge> edges, int n) {
+        Map<Integer, Set<Integer>> adj = new HashMap<>();
+        for (int i = 0; i < n; i++) adj.put(i, new HashSet<>());
+        for (var e : edges) {
+            adj.get(e.from()).add(e.to());
+            adj.get(e.to()).add(e.from());
+        }
+        return adj;
+    }
+
+    private Map<Integer, Integer> backtrackMapping(int targetVertex,
+                                                   Map<Integer, Integer> mapping,
+                                                   boolean[] used,
+                                                   Map<Integer, Set<Integer>> candAdj,
+                                                   Map<Integer, Set<Integer>> targetAdj,
+                                                   List<ConstellationEdge> targetEdges,
+                                                   List<Integer> candVertices) {
+        int n = targetAdj.size();
+        if (targetVertex == n) {
+            for (var te : targetEdges) {
+                Integer cu = mapping.get(te.from()), cv = mapping.get(te.to());
+                if (cu == null || cv == null || !candAdj.getOrDefault(cu, Set.of()).contains(cv)) return null;
+            }
+            return new HashMap<>(mapping);
+        }
+        for (int ci = 0; ci < candVertices.size(); ci++) {
+            if (used[ci]) continue;
+            int candVertex = candVertices.get(ci);
+            if (candAdj.getOrDefault(candVertex, Set.of()).size() != targetAdj.getOrDefault(targetVertex, Set.of()).size()) continue;
+            mapping.put(targetVertex, candVertex);
+            used[ci] = true;
+            var result = backtrackMapping(targetVertex + 1, mapping, used, candAdj, targetAdj, targetEdges, candVertices);
+            if (result != null) return result;
+            used[ci] = false;
+            mapping.remove(targetVertex);
+        }
+        return null;
     }
 
     private int getMaxVertexIndex(List<ConstellationEdge> edges) {

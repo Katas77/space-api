@@ -1,7 +1,8 @@
 package com.example.space_api.dto;
 
+
 public record StarVisibilityResponse(
         boolean found,
-        Long nextFittingIntervalIn,   
-        String intervalDuration
+        Long next_fitting_interval_in,
+        Object interval_duration
 ) {}
